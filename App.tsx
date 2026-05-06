@@ -69,7 +69,6 @@ const WORKOUT_DATA: WorkoutDay[] = [
     note: 'Aquecer 5min na bicicleta | Estímulo em quadríceps',
     exercises: [
       { name: 'Cadeira Flexora', sets: 3 },
-      { name: 'Mesa Flexora', sets: 3 },
       { name: 'Levantamento Terra Romeno', sets: 3 },
       { name: 'Elevação Pélvica', sets: 3 },
       { name: 'Adutora', sets: 2 },
