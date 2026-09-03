@@ -7,11 +7,14 @@ import {
   getPrescription, type Exercise, type SetEntry, type Workout, type WorkoutId,
 } from './domain.ts';
 import {
-  loadTrainingState, saveTrainingState, workoutKey,
+  loadTrainingState, workoutKey,
   type ExerciseLog, type RoburState,
 } from './storage.ts';
 import { applyTheme, loadTheme, type Theme } from './theme.ts';
 import { ProfileMenu } from './auth/ProfileMenu.tsx';
+import { useAuth } from './auth/AuthProvider.tsx';
+import { syncLabel } from './sync/sync-model.ts';
+import { useTrainingSync } from './sync/useTrainingSync.ts';
 
 type MainTab = 'today' | 'weeks' | 'progress';
 type ProgressView = 'muscles' | 'load';
@@ -55,12 +58,12 @@ function completedWorkoutMap(state: RoburState): Record<string, boolean> {
   return Object.fromEntries(Object.entries(state.workouts).map(([key, log]) => [key, Boolean(log.completedAt)]));
 }
 
-function AppHeader({ week, phase, theme, onTheme }: { week: number; phase: string; theme: Theme; onTheme: () => void }) {
+function AppHeader({ week, phase, theme, syncStatus, onTheme }: { week: number; phase: string; theme: Theme; syncStatus: string; onTheme: () => void }) {
   return <header className="app-header">
     <div className="brand" aria-label="ROBUR">ROB<span>UR</span></div>
     <div className="header-context"><strong>Semana {week}</strong><span>{phase}</span></div>
     <button className="icon-button theme-button" onClick={onTheme} aria-label={`Ativar modo ${theme === 'light' ? 'escuro' : 'claro'}`}><ThemeIcon theme={theme}/></button>
-    <ProfileMenu/>
+    <ProfileMenu syncStatus={syncStatus}/>
   </header>;
 }
 
@@ -147,6 +150,8 @@ function LoadChart({ values }: { values: Array<{ week: number; load: number }> }
 
 export default function App() {
   const [training, setTraining] = useState<RoburState>(loadTrainingState);
+  const { profile } = useAuth();
+  const trainingSync = useTrainingSync({ userId: profile!.id, training, setTraining });
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [tab, setTab] = useState<MainTab>('today');
   const [openWorkout, setOpenWorkout] = useState<WorkoutId | null>(null);
@@ -160,7 +165,6 @@ export default function App() {
   const currentPhase = getPrescription(training.currentWeek, true).phase;
   const todayWorkoutId = getTodayWorkout();
 
-  useEffect(() => { saveTrainingState(training); }, [training]);
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [openWorkout, tab]);
   useEffect(() => {
@@ -179,10 +183,24 @@ export default function App() {
   function resetTimer(seconds = 120) { deadlineRef.current = null; setTimer({ seconds, running: false }); }
   function updateSet(workout: Workout, exercise: Exercise, index: number, entry: SetEntry) {
     const key = workoutKey(training.currentWeek, workout.id); const count = getPrescription(training.currentWeek, exercise.compound).sets;
-    setTraining(previous => { const workoutLog = previous.workouts[key] ?? { exercises: {} }; const sets = emptySets(count, workoutLog.exercises[exercise.id]); sets[index] = entry; return { ...previous, workouts: { ...previous.workouts, [key]: { ...workoutLog, completedAt: undefined, exercises: { ...workoutLog.exercises, [exercise.id]: { sets } } } } }; });
+    trainingSync.enqueueStateChange(previous => {
+      const now = new Date().toISOString();
+      const workoutLog = previous.workouts[key] ?? { id: crypto.randomUUID(), updatedAt: now, exercises: {} };
+      const sets = emptySets(count, workoutLog.exercises[exercise.id]);
+      sets[index] = { ...entry, id: entry.id ?? crypto.randomUUID(), updatedAt: now };
+      return { ...previous, updatedAt: now, workouts: { ...previous.workouts, [key]: { ...workoutLog, updatedAt: now, completedAt: undefined, exercises: { ...workoutLog.exercises, [exercise.id]: { sets } } } } };
+    });
   }
   function workoutIsReady(workout: Workout) { const log = training.workouts[workoutKey(training.currentWeek, workout.id)]; return workout.exercises.every(exercise => { const count = getPrescription(training.currentWeek, exercise.compound).sets; return canCompleteExercise(emptySets(count, log?.exercises[exercise.id]), count); }); }
-  function concludeWorkout(workout: Workout) { if (!workoutIsReady(workout)) return; const key = workoutKey(training.currentWeek, workout.id); setTraining(previous => ({ ...previous, workouts: { ...previous.workouts, [key]: { ...previous.workouts[key], completedAt: new Date().toISOString() } } })); setOpenWorkout(null); }
+  function concludeWorkout(workout: Workout) {
+    if (!workoutIsReady(workout)) return;
+    const key = workoutKey(training.currentWeek, workout.id);
+    trainingSync.enqueueStateChange(previous => {
+      const now = new Date().toISOString();
+      return { ...previous, updatedAt: now, workouts: { ...previous.workouts, [key]: { ...previous.workouts[key], completedAt: now, updatedAt: now } } };
+    });
+    setOpenWorkout(null);
+  }
 
   const muscleValues = useMemo<MuscleMapValues>(() => {
     const entries = WORKOUTS.flatMap(workout => workout.exercises.map(exercise => { const log = training.workouts[workoutKey(training.currentWeek, workout.id)]?.exercises[exercise.id]; return { primary: exercise.primary, secondary: exercise.secondary, completedSets: log?.sets.filter(set => set.completed).length ?? 0 }; }));
@@ -202,7 +220,7 @@ export default function App() {
     .slice(0, 5);
 
   return <div className="app-shell">
-    <AppHeader week={training.currentWeek} phase={currentPhase} theme={theme} onTheme={() => setTheme(current => current === 'light' ? 'dark' : 'light')}/>
+    <AppHeader week={training.currentWeek} phase={currentPhase} theme={theme} syncStatus={syncLabel(trainingSync.status)} onTheme={() => setTheme(current => current === 'light' ? 'dark' : 'light')}/>
     <main className="app-main">
       {activeWorkout ? <section className="screen workout-screen">
         <button className="back-button" onClick={() => { setOpenWorkout(null); setExpandedExercise(null); }}>‹ <span>Hoje</span></button>
@@ -222,7 +240,7 @@ export default function App() {
         <div className="eyebrow">PERIODIZAÇÃO</div><h1>Seu ciclo</h1><p className="lead">A próxima semana libera após A, B, C e D.</p>
         <div className="cycle-card"><small>SEMANA {training.currentWeek} DE 12</small><strong>{currentPhase}</strong><span>{workoutDoneCount(training.currentWeek)} de 4 treinos</span><ProgressBar value={(workoutDoneCount(training.currentWeek) / 4) * 100}/></div>
         <h2 className="standalone-title">Periodização</h2><div className="phase-list">{PHASE_SUMMARY.map(item => <div className={item.phase === currentPhase ? 'active' : ''} key={item.phase}><span>{item.range}</span><strong>{item.phase}</strong><small>{item.detail}</small></div>)}</div>
-        <h2 className="standalone-title">Semanas</h2><div className="week-grid">{Array.from({ length: 12 }, (_, i) => i + 1).map(week => { const unlocked = canUnlockWeek(week, completed); const done = WORKOUTS.every(workout => completed[workoutKey(week, workout.id)]); return <button key={week} disabled={!unlocked} className={`${week === training.currentWeek ? 'current' : ''} ${done ? 'done' : ''}`} onClick={() => setTraining(previous => ({ ...previous, currentWeek: week }))}><span>S{week}</span><small>{done ? '4/4' : unlocked ? `${workoutDoneCount(week)}/4` : 'Bloqueada'}</small></button>; })}</div>
+        <h2 className="standalone-title">Semanas</h2><div className="week-grid">{Array.from({ length: 12 }, (_, i) => i + 1).map(week => { const unlocked = canUnlockWeek(week, completed); const done = WORKOUTS.every(workout => completed[workoutKey(week, workout.id)]); return <button key={week} disabled={!unlocked} className={`${week === training.currentWeek ? 'current' : ''} ${done ? 'done' : ''}`} onClick={() => trainingSync.enqueueStateChange(previous => ({ ...previous, currentWeek: week, updatedAt: new Date().toISOString() }))}><span>S{week}</span><small>{done ? '4/4' : unlocked ? `${workoutDoneCount(week)}/4` : 'Bloqueada'}</small></button>; })}</div>
       </section> : <section className="screen">
         <div className="eyebrow">DADOS DA SEMANA {training.currentWeek}</div><h1>Evolução</h1><p className="lead">Volume efetivo e progressão por exercício.</p>
         <div className="segmented"><button className={progressView === 'muscles' ? 'active' : ''} onClick={() => setProgressView('muscles')}>Mapa muscular</button><button className={progressView === 'load' ? 'active' : ''} onClick={() => setProgressView('load')}>Carga</button></div>
