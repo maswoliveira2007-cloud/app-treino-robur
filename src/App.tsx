@@ -1,427 +1,238 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MuscleMap } from '@musclemap/react';
+import type { MuscleGroup, MuscleMapValues } from '@musclemap/core';
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+import {
+  WORKOUTS, calculateMuscleScores, canCompleteExercise, canUnlockWeek,
+  getPrescription, type Exercise, type SetEntry, type Workout, type WorkoutId,
+} from './domain.ts';
+import {
+  loadTrainingState, saveTrainingState, workoutKey,
+  type ExerciseLog, type RoburState,
+} from './storage.ts';
+import { applyTheme, loadTheme, type Theme } from './theme.ts';
 
-interface Exercise {
-  name: string;
-  sets: number;
-  reps: string;
-  note?: string;
-}
-
-interface Workout {
-  id: string;
-  label: string;
-  exercises: Exercise[];
-}
-
-interface Period {
-  week: number;
-  phase: string;
-  phaseShort: string;
-  rest: number;
-}
-
-interface RoburState {
-  currentWeek: number;
-  completed: Record<string, string>;
-}
-
-// ── Data ──────────────────────────────────────────────────────────────────────
-
-const PERIODIZATION: Period[] = [
-  { week: 1,  phase: 'Domínio',     phaseShort: 'Dom.',   rest: 60  },
-  { week: 2,  phase: 'Base',        phaseShort: 'Base',   rest: 60  },
-  { week: 3,  phase: 'Base',        phaseShort: 'Base',   rest: 75  },
-  { week: 4,  phase: 'Força',       phaseShort: 'Força',  rest: 90  },
-  { week: 5,  phase: 'Força',       phaseShort: 'Força',  rest: 105 },
-  { week: 6,  phase: 'Recuperação', phaseShort: 'Recup.', rest: 60  },
-  { week: 7,  phase: 'Base',        phaseShort: 'Base',   rest: 75  },
-  { week: 8,  phase: 'Base',        phaseShort: 'Base',   rest: 90  },
-  { week: 9,  phase: 'Força',       phaseShort: 'Força',  rest: 105 },
-  { week: 10, phase: 'Base',        phaseShort: 'Base',   rest: 90  },
-  { week: 11, phase: 'Base',        phaseShort: 'Base',   rest: 105 },
-  { week: 12, phase: 'Força',       phaseShort: 'Força',  rest: 120 },
+type MainTab = 'today' | 'weeks' | 'progress';
+type ProgressView = 'muscles' | 'load';
+const EMPTY_SET: SetEntry = { load: null, reps: null, completed: false };
+const PHASE_SUMMARY = [
+  { range: '1–4', phase: 'Domínio', detail: '2 séries • 6–10 rep' },
+  { range: '5–10', phase: 'Força', detail: '1 série • 4–6 rep' },
+  { range: '11–12', phase: 'Recuperação', detail: '1 série • 10–12 rep' },
 ];
+const MUSCLE_TO_MAP: Record<string, MuscleGroup> = {
+  costas: 'LATS', biceps: 'BICEPS', peito: 'CHEST', triceps: 'TRICEPS',
+  ombros: 'SHOULDERS_SIDE', posteriores: 'HAMSTRINGS', quadriceps: 'QUADS',
+  gluteos: 'GLUTES', lombar: 'BACK_LOWER',
+};
+const MUSCLE_LABELS: Partial<Record<MuscleGroup, string>> = {
+  CHEST: 'Peito', LATS: 'Dorsais', BICEPS: 'Bíceps', TRICEPS: 'Tríceps',
+  SHOULDERS_SIDE: 'Ombros', HAMSTRINGS: 'Posteriores', QUADS: 'Quadríceps',
+  GLUTES: 'Glúteos', BACK_LOWER: 'Lombar',
+};
 
-const WORKOUTS: Workout[] = [
-  {
-    id: 'A', label: 'Upper',
-    exercises: [
-      { name: 'Supino Reto',                 sets: 3, reps: '6',    note: 'Rest-pause na última (blocos de 2)' },
-      { name: 'Remada Curvada',              sets: 3, reps: '8'    },
-      { name: 'Desenvolvimento c/ Halteres', sets: 2, reps: '8'    },
-      { name: 'Barra Fixa',                  sets: 2, reps: 'Falha' },
-      { name: 'Crucifixo + Tríceps Corda',   sets: 2, reps: '10',  note: 'Contração total' },
-      { name: 'Rosca Direta Barra W',        sets: 3, reps: '10'   },
-      { name: 'Rosca Scott na Máquina',      sets: 2, reps: '6'    },
-    ],
-  },
-  {
-    id: 'B', label: 'Lower',
-    exercises: [
-      { name: 'Agachamento Livre', sets: 4, reps: '6–8'  },
-      { name: 'RDL',               sets: 2, reps: '6–8'  },
-      { name: 'Búlgaro',           sets: 2, reps: '6–8'  },
-      { name: 'Cadeira Extensora', sets: 2, reps: '8–10' },
-      { name: 'Cadeira Flexora',   sets: 3, reps: '8'    },
-      { name: 'Panturrilha em Pé', sets: 2, reps: '10'   },
-    ],
-  },
-  {
-    id: 'C', label: 'Upper+',
-    exercises: [
-      { name: 'Supino Inclinado c/ Barra', sets: 3, reps: '6–8'  },
-      { name: 'Remada Serrote',            sets: 3, reps: '10',  note: 'Estímulo balestrin' },
-      { name: 'Elevação Lateral Sentado',  sets: 2, reps: '8–10', note: 'Drop-set mecânico' },
-      { name: 'Puxada na Máquina',         sets: 3, reps: '6–10' },
-      { name: 'Rosca Martelo Bilateral',   sets: 2, reps: '8–10', note: 'Drop mecânico → uni' },
-      { name: 'Tríceps c/ Corda',          sets: 2, reps: '6'    },
-    ],
-  },
-  {
-    id: 'D', label: 'Lower+',
-    exercises: [
-      { name: 'Levantamento Terra Tradicional', sets: 2, reps: '4–6'  },
-      { name: 'Agachamento no Smith',           sets: 3, reps: '6–8'  },
-      { name: 'Abdutora + Adutora',             sets: 2, reps: '6–10' },
-      { name: 'Cadeira Flexora',                sets: 3, reps: '6–10' },
-      { name: 'Stiff',                          sets: 3, reps: '10'   },
-      { name: 'Panturrilha Sentado',            sets: 3, reps: '10'   },
-    ],
-  },
-];
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-const STORAGE_KEY = 'robur_v1';
-
-function loadState(): RoburState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as RoburState;
-  } catch {}
-  return { currentWeek: 1, completed: {} };
+function NavIcon({ name }: { name: MainTab }) {
+  if (name === 'today') return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>;
+  if (name === 'weeks') return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>;
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V2"/></svg>;
 }
 
-function fmtTime(s: number): string {
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function ThemeIcon({ theme }: { theme: Theme }) {
+  return theme === 'light'
+    ? <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+    : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/></svg>;
 }
 
-// ── App ───────────────────────────────────────────────────────────────────────
+function emptySets(count: number, saved?: ExerciseLog): SetEntry[] {
+  return Array.from({ length: count }, (_, index) => saved?.sets[index] ?? { ...EMPTY_SET });
+}
+function getTodayWorkout(): WorkoutId | null {
+  const byDay: Partial<Record<number, WorkoutId>> = { 1: 'A', 2: 'B', 4: 'C', 5: 'D' };
+  return byDay[new Date().getDay()] ?? null;
+}
+function completedWorkoutMap(state: RoburState): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(state.workouts).map(([key, log]) => [key, Boolean(log.completedAt)]));
+}
+
+function AppHeader({ week, phase, theme, onTheme }: { week: number; phase: string; theme: Theme; onTheme: () => void }) {
+  return <header className="app-header">
+    <div className="brand" aria-label="ROBUR">ROB<span>UR</span></div>
+    <div className="header-context"><strong>Semana {week}</strong><span>{phase}</span></div>
+    <button className="icon-button theme-button" onClick={onTheme} aria-label={`Ativar modo ${theme === 'light' ? 'escuro' : 'claro'}`}><ThemeIcon theme={theme}/></button>
+  </header>;
+}
+
+function BottomNav({ active, onChange }: { active: MainTab; onChange: (tab: MainTab) => void }) {
+  const items: Array<[MainTab, string]> = [['today', 'Hoje'], ['weeks', 'Semanas'], ['progress', 'Evolução']];
+  return <nav className="bottom-nav" aria-label="Navegação principal">{items.map(([id, label]) =>
+    <button key={id} className={active === id ? 'active' : ''} onClick={() => onChange(id)} aria-current={active === id ? 'page' : undefined}>
+      <NavIcon name={id}/><span>{label}</span>
+    </button>,
+  )}</nav>;
+}
+
+function ProgressBar({ value }: { value: number }) {
+  return <div className="progress-track" aria-label={`${Math.round(value)}% concluído`}><span style={{ width: `${Math.max(0, Math.min(100, value))}%` }}/></div>;
+}
+
+function WorkoutCard({ workout, week, state, featured, onOpen }: { key?: string; workout: Workout; week: number; state: RoburState; featured?: boolean; onOpen: () => void }) {
+  const log = state.workouts[workoutKey(week, workout.id)];
+  const completeExercises = workout.exercises.filter(ex => {
+    const p = getPrescription(week, ex.compound);
+    return canCompleteExercise(emptySets(p.sets, log?.exercises[ex.id]), p.sets);
+  }).length;
+  const complete = Boolean(log?.completedAt);
+  return <button className={`workout-card ${featured ? 'featured' : ''} ${complete ? 'complete' : ''}`} onClick={onOpen}>
+    <span className="workout-letter">{workout.id}</span>
+    <span className="workout-copy"><small>{workout.day}{featured ? ' • HOJE' : ''}</small><strong>{workout.name}</strong><span>{workout.exercises.length} exercícios</span><ProgressBar value={(completeExercises / workout.exercises.length) * 100}/></span>
+    <span className="workout-state">{complete ? '✓' : '›'}</span>
+  </button>;
+}
+
+function Timer({ seconds, running, onToggle, onReset }: { seconds: number; running: boolean; onToggle: () => void; onReset: () => void }) {
+  const display = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  return <section className="timer-card" aria-label="Cronômetro de descanso">
+    <div><span>DESCANSO</span><strong>{display}</strong><small>{running ? 'Cronômetro em andamento' : 'Pronto para a próxima série'}</small></div>
+    <div className="timer-actions"><button onClick={onToggle} aria-label={running ? 'Pausar cronômetro' : 'Iniciar cronômetro'}>{running ? 'Ⅱ' : '▶'}</button><button onClick={onReset} aria-label="Reiniciar cronômetro">↺</button></div>
+  </section>;
+}
+
+function ExerciseCard({ exercise, week, log, expanded, onExpand, onSetChange, onStartRest }: {
+  key?: string; exercise: Exercise; week: number; log?: ExerciseLog; expanded: boolean;
+  onExpand: () => void; onSetChange: (index: number, next: SetEntry) => void;
+  onStartRest: (seconds: number) => void;
+}) {
+  const p = getPrescription(week, exercise.compound);
+  const sets = emptySets(p.sets, log);
+  const complete = canCompleteExercise(sets, p.sets);
+  return <article className={`exercise-card ${expanded ? 'expanded' : ''} ${complete ? 'complete' : ''}`}>
+    <button className="exercise-summary" onClick={onExpand} aria-expanded={expanded}>
+      <span className="exercise-number">{complete ? '✓' : String(WORKOUTS.flatMap(w => w.exercises).findIndex(e => e.id === exercise.id) + 1).padStart(2, '0')}</span>
+      <span><strong>{exercise.name}</strong><small>{sets.filter(set => set.completed).length}/{p.sets} séries • {p.reps} rep</small></span>
+      <span className="chevron">{expanded ? '⌃' : '›'}</span>
+    </button>
+    {expanded && <div className="exercise-detail">
+      <figure className="exercise-gif"><img src={exercise.gifUrl} alt={`Demonstração animada de ${exercise.name}`} loading="lazy"/><figcaption>GIF demonstrativo • fonte: {exercise.gifSource}</figcaption></figure>
+      <div className="execution-guide"><strong>Como executar</strong><ol>{exercise.instructions.map(line => <li key={line}>{line}</li>)}</ol></div>
+      {exercise.supersetWith && <div className="superset-note">Bi-set relacionado. Registre as séries separadamente.</div>}
+      <div className="set-table">
+        <div className="set-heading"><span>Série</span><span>Carga</span><span>Repetições</span><span>Status</span></div>
+        {sets.map((set, index) => {
+          const valid = set.load !== null && set.load >= 0 && set.load <= 999.5 && set.reps !== null && set.reps >= 1 && set.reps <= 100;
+          return <div className="set-row" key={index}>
+            <strong>{index + 1}</strong>
+            <label><span className="sr-only">Carga da série {index + 1}</span><input inputMode="decimal" type="number" min="0" max="999.5" step="0.5" value={set.load ?? ''} placeholder="kg" onChange={e => onSetChange(index, { ...set, load: e.target.value === '' ? null : Number(e.target.value), completed: false })}/></label>
+            <label><span className="sr-only">Repetições da série {index + 1}</span><input inputMode="numeric" type="number" min="1" max="100" value={set.reps ?? ''} placeholder="rep" onChange={e => onSetChange(index, { ...set, reps: e.target.value === '' ? null : Number(e.target.value), completed: false })}/></label>
+            <button className={`set-check ${set.completed ? 'checked' : ''}`} disabled={!valid} onClick={() => { onSetChange(index, { ...set, completed: !set.completed }); if (!set.completed) onStartRest(p.rest); }} aria-label={`${set.completed ? 'Desmarcar' : 'Concluir'} série ${index + 1}`}>{set.completed ? '✓' : ''}</button>
+          </div>;
+        })}
+      </div>
+    </div>}
+  </article>;
+}
+
+function LoadChart({ values }: { values: Array<{ week: number; load: number }> }) {
+  if (!values.length) return <div className="empty-chart"><strong>Sem dados ainda</strong><span>Conclua uma série para iniciar a curva de carga.</span></div>;
+  const max = Math.max(...values.map(value => value.load), 1);
+  const x = (index: number) => 24 + (index * 272) / Math.max(values.length - 1, 1);
+  const y = (load: number) => 176 - (load / max) * 136;
+  const points = values.map((value, index) => `${x(index)},${y(value.load)}`).join(' ');
+  return <svg className="load-chart" viewBox="0 0 320 210" role="img" aria-label="Evolução de carga por semana">
+    {[40, 85, 130, 175].map(line => <line key={line} x1="24" x2="296" y1={line} y2={line}/>)}<polyline points={points}/>
+    {values.map((value, index) => <g key={`${value.week}-${index}`}><circle cx={x(index)} cy={y(value.load)} r="5"/><text x={x(index)} y="202">S{value.week}</text></g>)}
+  </svg>;
+}
 
 export default function App() {
-  const [roburState, setRoburState] = useState<RoburState>(loadState);
-  const [activeWorkout, setActiveWorkout] = useState('A');
-  const [checked, setChecked] = useState<Set<number>>(new Set());
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerRemaining, setTimerRemaining] = useState(0);
-  const [timerDone, setTimerDone] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [training, setTraining] = useState<RoburState>(loadTrainingState);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [tab, setTab] = useState<MainTab>('today');
+  const [openWorkout, setOpenWorkout] = useState<WorkoutId | null>(null);
+  const [expandedExercise, setExpandedExercise] = useState<string | null>(null);
+  const [progressView, setProgressView] = useState<ProgressView>('muscles');
+  const [selectedExercise, setSelectedExercise] = useState(WORKOUTS[0].exercises[0].id);
+  const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
+  const [timer, setTimer] = useState({ seconds: 120, running: false });
+  const deadlineRef = useRef<number | null>(null);
+  const completed = useMemo(() => completedWorkoutMap(training), [training]);
+  const currentPhase = getPrescription(training.currentWeek, true).phase;
+  const todayWorkoutId = getTodayWorkout();
 
-  const { currentWeek, completed } = roburState;
-
-  const period = useMemo(
-    () => PERIODIZATION.find(p => p.week === currentWeek)!,
-    [currentWeek],
-  );
-
-  const workout = useMemo(
-    () => WORKOUTS.find(w => w.id === activeWorkout)!,
-    [activeWorkout],
-  );
-
-  const completedKey = `${currentWeek}-${activeWorkout}`;
-  const isCompleted = !!completed[completedKey];
-  const isForça = period.phase === 'Força';
-
-  function effectiveSets(sets: number) { return isForça ? 2 : sets; }
-  function effectiveReps(reps: string) { return isForça ? '4' : reps; }
-
+  useEffect(() => { saveTrainingState(training); }, [training]);
+  useEffect(() => { applyTheme(theme); }, [theme]);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [openWorkout, tab]);
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(roburState));
-  }, [roburState]);
+    if (!timer.running || !deadlineRef.current) return;
+    const id = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadlineRef.current! - Date.now()) / 1000));
+      setTimer(current => ({ ...current, seconds: remaining, running: remaining > 0 }));
+      if (!remaining && navigator.vibrate) navigator.vibrate([160, 80, 160]);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [timer.running]);
 
-  useEffect(() => {
-    setChecked(new Set());
-    resetTimer();
-  }, [activeWorkout, currentWeek]);
-
-  useEffect(() => {
-    if (!timerRunning) return;
-    intervalRef.current = setInterval(() => {
-      setTimerRemaining(prev => {
-        if (prev <= 1) {
-          clearInterval(intervalRef.current!);
-          setTimerRunning(false);
-          setTimerDone(true);
-          if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-          setTimeout(() => {
-            setTimerDone(false);
-            setTimerRemaining(period.rest);
-          }, 2500);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(intervalRef.current!);
-  }, [timerRunning, period.rest]);
-
-  function resetTimer() {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    setTimerRunning(false);
-    setTimerDone(false);
-    setTimerRemaining(0);
+  function navigate(next: MainTab) { setTab(next); setOpenWorkout(null); setExpandedExercise(null); }
+  function startRest(seconds: number) { deadlineRef.current = Date.now() + seconds * 1000; setTimer({ seconds, running: true }); }
+  function toggleTimer() { if (timer.running) { deadlineRef.current = null; setTimer(current => ({ ...current, running: false })); } else { deadlineRef.current = Date.now() + timer.seconds * 1000; setTimer(current => ({ ...current, running: true })); } }
+  function resetTimer(seconds = 120) { deadlineRef.current = null; setTimer({ seconds, running: false }); }
+  function updateSet(workout: Workout, exercise: Exercise, index: number, entry: SetEntry) {
+    const key = workoutKey(training.currentWeek, workout.id); const count = getPrescription(training.currentWeek, exercise.compound).sets;
+    setTraining(previous => { const workoutLog = previous.workouts[key] ?? { exercises: {} }; const sets = emptySets(count, workoutLog.exercises[exercise.id]); sets[index] = entry; return { ...previous, workouts: { ...previous.workouts, [key]: { ...workoutLog, completedAt: undefined, exercises: { ...workoutLog.exercises, [exercise.id]: { sets } } } } }; });
   }
+  function workoutIsReady(workout: Workout) { const log = training.workouts[workoutKey(training.currentWeek, workout.id)]; return workout.exercises.every(exercise => { const count = getPrescription(training.currentWeek, exercise.compound).sets; return canCompleteExercise(emptySets(count, log?.exercises[exercise.id]), count); }); }
+  function concludeWorkout(workout: Workout) { if (!workoutIsReady(workout)) return; const key = workoutKey(training.currentWeek, workout.id); setTraining(previous => ({ ...previous, workouts: { ...previous.workouts, [key]: { ...previous.workouts[key], completedAt: new Date().toISOString() } } })); setOpenWorkout(null); }
 
-  function toggleTimer() {
-    if (timerRunning) {
-      resetTimer();
-    } else {
-      setTimerDone(false);
-      setTimerRemaining(period.rest);
-      setTimerRunning(true);
-    }
-  }
+  const muscleValues = useMemo<MuscleMapValues>(() => {
+    const entries = WORKOUTS.flatMap(workout => workout.exercises.map(exercise => { const log = training.workouts[workoutKey(training.currentWeek, workout.id)]?.exercises[exercise.id]; return { primary: exercise.primary, secondary: exercise.secondary, completedSets: log?.sets.filter(set => set.completed).length ?? 0 }; }));
+    const scores = calculateMuscleScores(entries);
+    return Object.fromEntries(Object.entries(scores).map(([muscle, score]) => [MUSCLE_TO_MAP[muscle], { score }]));
+  }, [training]);
+  const loadHistory = useMemo(() => Array.from({ length: 12 }, (_, index) => index + 1).flatMap(week => {
+    for (const workout of WORKOUTS) { const exercise = workout.exercises.find(item => item.id === selectedExercise); if (!exercise) continue; const sets = training.workouts[workoutKey(week, workout.id)]?.exercises[exercise.id]?.sets ?? []; const loads = sets.filter(set => set.completed && set.load !== null).map(set => set.load as number); if (loads.length) return [{ week, load: Math.max(...loads) }]; } return [];
+  }), [selectedExercise, training]);
 
-  function toggleCheck(idx: number) {
-    setChecked(prev => {
-      const next = new Set(prev);
-      next.has(idx) ? next.delete(idx) : next.add(idx);
-      return next;
-    });
-  }
+  const activeWorkout = openWorkout ? WORKOUTS.find(workout => workout.id === openWorkout)! : null;
+  const activeLog = activeWorkout ? training.workouts[workoutKey(training.currentWeek, activeWorkout.id)] : undefined;
+  const activeReady = activeWorkout ? workoutIsReady(activeWorkout) : false;
+  const workoutDoneCount = (week: number) => WORKOUTS.filter(workout => completed[workoutKey(week, workout.id)]).length;
+  const muscleRanking = (Object.entries(muscleValues) as Array<[MuscleGroup, { score: number } | undefined]>)
+    .sort((a, b) => (b[1]?.score ?? 0) - (a[1]?.score ?? 0))
+    .slice(0, 5);
 
-  function concludeWorkout() {
-    setRoburState(prev => ({
-      ...prev,
-      completed: { ...prev.completed, [completedKey]: new Date().toISOString() },
-    }));
-  }
-
-  const timerDisplay = timerRunning || timerDone
-    ? fmtTime(timerRemaining)
-    : fmtTime(period.rest);
-
-  return (
-    <div className="min-h-screen flex flex-col">
-
-      {/* Header */}
-      <header className="sticky top-0 z-30 bg-s800 border-b border-s600 px-5 py-3 flex items-center justify-between">
-        <div
-          className="text-white leading-none tracking-wide"
-          style={{ fontFamily: '"Bebas Neue", sans-serif', fontSize: '28px' }}
-        >
-          ROB<span className="text-brand">UR</span>
-        </div>
-        <div className="text-right">
-          <div className="text-sm font-semibold text-white">
-            Semana {currentWeek} · {period.phase}
-          </div>
-          <div className="text-[10px] uppercase tracking-widest text-g600 font-bold mt-0.5">
-            Periodização linear
-          </div>
-        </div>
-      </header>
-
-      {/* Week Strip */}
-      <div className="sticky top-[57px] z-20 bg-s800 border-b border-s600">
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide px-4 py-2.5">
-          {PERIODIZATION.map(p => {
-            const weekDone = WORKOUTS.every(w => !!completed[`${p.week}-${w.id}`]);
-            const isActive = p.week === currentWeek;
-            return (
-              <button
-                key={p.week}
-                onClick={() => setRoburState(prev => ({ ...prev, currentWeek: p.week }))}
-                className={[
-                  'flex-shrink-0 flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-lg border transition-all',
-                  isActive
-                    ? 'bg-brand/10 border-brand-dim text-brand'
-                    : weekDone
-                    ? 'bg-s700 border-transparent text-g600 opacity-40'
-                    : 'bg-s700 border-transparent text-g400',
-                ].join(' ')}
-              >
-                <span className="text-[11px] font-bold leading-none">
-                  S{String(p.week).padStart(2, '0')}
-                </span>
-                <span className="text-[8px] uppercase tracking-wide leading-none opacity-80">
-                  {p.phaseShort}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Content */}
-      <main className="flex-1 pb-28 px-4 pt-4 flex flex-col gap-4 max-w-lg mx-auto w-full">
-
-        {/* Workout Tabs */}
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide">
-          {WORKOUTS.map(w => {
-            const done = !!completed[`${currentWeek}-${w.id}`];
-            const isActive = w.id === activeWorkout;
-            return (
-              <button
-                key={w.id}
-                onClick={() => setActiveWorkout(w.id)}
-                className={[
-                  'relative flex-shrink-0 px-5 py-2 rounded-xl border text-[11px] font-bold uppercase tracking-widest transition-all',
-                  isActive
-                    ? 'bg-brand border-transparent text-white shadow-[0_0_14px_rgba(220,38,38,.25)]'
-                    : 'bg-s700 border-s500 text-g600',
-                ].join(' ')}
-              >
-                {w.id} · {w.label}
-                {done && !isActive && (
-                  <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-brand-dim text-white text-[9px] flex items-center justify-center">
-                    ✓
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Prescription Bar */}
-        <div className="bg-s700 border border-s600 rounded-2xl px-4 py-3 flex items-center gap-5">
-          <div>
-            <div className="text-base font-bold text-white">{period.phase}</div>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-g600 mt-0.5">Fase</div>
-          </div>
-          <div className="w-px h-6 bg-s500" />
-          <div>
-            <div className="text-base font-bold text-white">{fmtTime(period.rest)}</div>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-g600 mt-0.5">Descanso</div>
-          </div>
-          <div className="w-px h-6 bg-s500" />
-          <div>
-            <div className="text-base font-bold text-white">+1kg / rep</div>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-g600 mt-0.5">Progressão</div>
-          </div>
-        </div>
-
-        {/* Timer Card */}
-        <button
-          onClick={toggleTimer}
-          className={[
-            'w-full flex items-center gap-4 rounded-2xl px-4 py-4 border transition-all active:scale-[.98]',
-            timerDone
-              ? 'bg-brand/10 border-brand'
-              : timerRunning
-              ? 'bg-s600 border-brand-dim'
-              : 'bg-s800 border-brand-dim',
-          ].join(' ')}
-        >
-          <div
-            className={[
-              'w-14 h-14 rounded-full border-2 flex items-center justify-center flex-shrink-0',
-              timerDone
-                ? 'border-brand shadow-[0_0_24px_rgba(220,38,38,.5)]'
-                : 'border-brand shadow-[0_0_10px_rgba(220,38,38,.2)]',
-            ].join(' ')}
-          >
-            <span
-              className="text-white leading-none"
-              style={{ fontFamily: '"Bebas Neue", sans-serif', fontSize: '26px' }}
-            >
-              {timerRunning || timerDone ? timerRemaining : period.rest}
-            </span>
-          </div>
-
-          <div className="flex-1 text-left">
-            <div className={['text-xl font-bold leading-none', timerDone ? 'text-brand' : 'text-white'].join(' ')}>
-              {timerDone ? 'Pronto!' : timerDisplay}
-            </div>
-            <div className="text-[9px] font-bold uppercase tracking-widest text-brand mt-1">
-              {timerDone ? 'Bora! 💪' : 'Descanso'}
-            </div>
-            <div className="text-[10px] text-g600 mt-1">
-              {timerRunning ? 'toque para parar' : timerDone ? '' : 'toque ▶ para iniciar'}
-            </div>
-          </div>
-
-          <div
-            className={[
-              'w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-all',
-              timerRunning ? 'bg-s500' : 'bg-brand shadow-[0_0_12px_rgba(220,38,38,.3)]',
-            ].join(' ')}
-          >
-            {timerRunning ? (
-              <span className="text-white text-xs font-bold">■</span>
-            ) : (
-              <svg width="12" height="14" viewBox="0 0 12 14" fill="white" style={{ marginLeft: 2 }}>
-                <polygon points="0,0 12,7 0,14" />
-              </svg>
-            )}
-          </div>
-        </button>
-
-        {/* Exercise List */}
-        <div className="bg-s800 border border-s600 rounded-2xl overflow-hidden">
-          {workout.exercises.map((ex, idx) => (
-            <div
-              key={idx}
-              className="flex items-center gap-3 px-4 py-3.5 border-b border-s600 last:border-b-0"
-            >
-              <span className="text-[10px] text-g600 font-mono w-5 flex-shrink-0">
-                {String(idx + 1).padStart(2, '0')}
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-white">{ex.name}</div>
-                {ex.note && (
-                  <div className="text-[10px] text-g600 italic mt-0.5">{ex.note}</div>
-                )}
-              </div>
-              <span className={['text-[11px] font-medium flex-shrink-0 mr-1', isForça ? 'text-brand' : 'text-g400'].join(' ')}>
-                {effectiveSets(ex.sets)}×{effectiveReps(ex.reps)}
-              </span>
-              <button
-                onClick={() => toggleCheck(idx)}
-                className={[
-                  'w-7 h-7 rounded-lg border flex-shrink-0 flex items-center justify-center transition-all active:scale-90',
-                  checked.has(idx)
-                    ? 'bg-brand border-brand text-white'
-                    : 'border-s500',
-                ].join(' ')}
-              >
-                {checked.has(idx) && <span className="text-xs text-white">✓</span>}
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {/* Note Strip */}
-        <div className="bg-brand/5 border border-brand-dim rounded-xl px-4 py-2.5 text-[11px] text-g400 leading-relaxed">
-          📋 20min cardio diário a vontade · Progressão: +1kg ou +1rep por semana
-        </div>
-
-      </main>
-
-      {/* Sticky Bottom */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 px-4 pt-3 pb-6 bg-black/80 backdrop-blur-xl border-t border-s600">
-        <div className="max-w-lg mx-auto">
-          {isCompleted ? (
-            <div className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-s700 border border-s600">
-              <span className="text-sm font-bold uppercase tracking-widest text-g600">
-                Treino {activeWorkout} Concluído
-              </span>
-              <span className="text-brand font-bold text-lg">✓</span>
-            </div>
-          ) : (
-            <button
-              onClick={concludeWorkout}
-              className="w-full py-4 rounded-2xl bg-brand text-white text-sm font-bold uppercase tracking-widest shadow-[0_4px_20px_rgba(220,38,38,.3)] active:scale-[.98] transition-transform"
-            >
-              Concluir Treino {activeWorkout}
-            </button>
-          )}
-        </div>
-      </div>
-
-    </div>
-  );
+  return <div className="app-shell">
+    <AppHeader week={training.currentWeek} phase={currentPhase} theme={theme} onTheme={() => setTheme(current => current === 'light' ? 'dark' : 'light')}/>
+    <main className="app-main">
+      {activeWorkout ? <section className="screen workout-screen">
+        <button className="back-button" onClick={() => { setOpenWorkout(null); setExpandedExercise(null); }}>‹ <span>Hoje</span></button>
+        <div className="screen-heading"><div><small>{activeWorkout.day} • TREINO {activeWorkout.id}</small><h1>{activeWorkout.name}</h1></div><span className="phase-pill">{currentPhase}</span></div>
+        <div className="prescription-row"><span><strong>{getPrescription(training.currentWeek, true).reps}</strong> rep</span><span><strong>{getPrescription(training.currentWeek, true).rir}</strong> RIR</span><span><strong>{getPrescription(training.currentWeek, true).sets}</strong> série{getPrescription(training.currentWeek, true).sets > 1 ? 's' : ''}</span></div>
+        <Timer seconds={timer.seconds} running={timer.running} onToggle={toggleTimer} onReset={() => resetTimer(getPrescription(training.currentWeek, true).rest)}/>
+        <div className="section-title"><h2>Exercícios</h2><span>{activeWorkout.exercises.filter(ex => { const p = getPrescription(training.currentWeek, ex.compound); return canCompleteExercise(emptySets(p.sets, activeLog?.exercises[ex.id]), p.sets); }).length}/{activeWorkout.exercises.length}</span></div>
+        <div className="exercise-list">{activeWorkout.exercises.map(exercise => <ExerciseCard key={exercise.id} exercise={exercise} week={training.currentWeek} log={activeLog?.exercises[exercise.id]} expanded={expandedExercise === exercise.id} onExpand={() => setExpandedExercise(current => current === exercise.id ? null : exercise.id)} onSetChange={(index, entry) => updateSet(activeWorkout, exercise, index, entry)} onStartRest={startRest}/>)}</div>
+        <button className="primary-button" disabled={!activeReady || Boolean(activeLog?.completedAt)} onClick={() => concludeWorkout(activeWorkout)}>{activeLog?.completedAt ? 'Treino concluído ✓' : activeReady ? `Concluir treino ${activeWorkout.id}` : 'Concluir treino • faltam exercícios'}</button>
+      </section> : tab === 'today' ? <section className="screen">
+        <div className="eyebrow">ROBUR • CICLO LONGO</div><h1>Treino de hoje</h1><p className="lead">Semana {training.currentWeek} de 12 • {currentPhase}</p>
+        <div className="phase-chips"><span>{getPrescription(training.currentWeek, true).reps} REP</span><span>{getPrescription(training.currentWeek, true).rir} RIR</span><span>{getPrescription(training.currentWeek, true).rest}s</span></div>
+        {todayWorkoutId ? <WorkoutCard featured workout={WORKOUTS.find(workout => workout.id === todayWorkoutId)!} week={training.currentWeek} state={training} onOpen={() => setOpenWorkout(todayWorkoutId)}/> : <div className="rest-card"><small>HOJE</small><strong>Dia de recuperação</strong><span>Mobilidade, sono e alimentação também fazem parte do ciclo.</span></div>}
+        <div className="section-title"><h2>{todayWorkoutId ? 'Outros treinos' : 'Treinos da semana'}</h2><span>{workoutDoneCount(training.currentWeek)}/4</span></div>
+        <div className="workout-list">{WORKOUTS.filter(workout => workout.id !== todayWorkoutId).map(workout => <WorkoutCard key={workout.id} workout={workout} week={training.currentWeek} state={training} onOpen={() => setOpenWorkout(workout.id)}/>)}</div>
+      </section> : tab === 'weeks' ? <section className="screen">
+        <div className="eyebrow">PERIODIZAÇÃO</div><h1>Seu ciclo</h1><p className="lead">A próxima semana libera após A, B, C e D.</p>
+        <div className="cycle-card"><small>SEMANA {training.currentWeek} DE 12</small><strong>{currentPhase}</strong><span>{workoutDoneCount(training.currentWeek)} de 4 treinos</span><ProgressBar value={(workoutDoneCount(training.currentWeek) / 4) * 100}/></div>
+        <h2 className="standalone-title">Periodização</h2><div className="phase-list">{PHASE_SUMMARY.map(item => <div className={item.phase === currentPhase ? 'active' : ''} key={item.phase}><span>{item.range}</span><strong>{item.phase}</strong><small>{item.detail}</small></div>)}</div>
+        <h2 className="standalone-title">Semanas</h2><div className="week-grid">{Array.from({ length: 12 }, (_, i) => i + 1).map(week => { const unlocked = canUnlockWeek(week, completed); const done = WORKOUTS.every(workout => completed[workoutKey(week, workout.id)]); return <button key={week} disabled={!unlocked} className={`${week === training.currentWeek ? 'current' : ''} ${done ? 'done' : ''}`} onClick={() => setTraining(previous => ({ ...previous, currentWeek: week }))}><span>S{week}</span><small>{done ? '4/4' : unlocked ? `${workoutDoneCount(week)}/4` : 'Bloqueada'}</small></button>; })}</div>
+      </section> : <section className="screen">
+        <div className="eyebrow">DADOS DA SEMANA {training.currentWeek}</div><h1>Evolução</h1><p className="lead">Volume efetivo e progressão por exercício.</p>
+        <div className="segmented"><button className={progressView === 'muscles' ? 'active' : ''} onClick={() => setProgressView('muscles')}>Mapa muscular</button><button className={progressView === 'load' ? 'active' : ''} onClick={() => setProgressView('load')}>Carga</button></div>
+        {progressView === 'muscles' ? <><div className="muscle-card"><MuscleMap values={muscleValues} view="BOTH" sex="MALE" monochromeColor="#EF463B" monochromeBaseColor={theme === 'light' ? '#D9D9D5' : '#34343A'} glow={theme === 'dark'} showLegend figureWidth={138} legendMinLabel="Menos" legendMaxLabel="Mais" labels={MUSCLE_LABELS} tooltipFields={['group', 'score', 'sets']} onSelectMuscle={({ group }) => setSelectedMuscle(group)}/></div>
+          {selectedMuscle && <div className="muscle-selection"><small>MÚSCULO SELECIONADO</small><strong>{MUSCLE_LABELS[selectedMuscle] ?? selectedMuscle}</strong><span>Toque nas regiões do corpo para comparar o estímulo.</span></div>}
+          <h2 className="standalone-title">Mais trabalhados</h2><div className="muscle-ranking">{muscleRanking.map(([muscle, value]) => <div key={muscle}><span>{MUSCLE_LABELS[muscle] ?? muscle}</span><ProgressBar value={value?.score ?? 0}/><strong>{Math.round(value?.score ?? 0)}</strong></div>)}</div>
+        </> : <><label className="exercise-select"><span>Exercício</span><select value={selectedExercise} onChange={event => setSelectedExercise(event.target.value)}>{WORKOUTS.flatMap(workout => workout.exercises).map(exercise => <option key={exercise.id} value={exercise.id}>{exercise.name}</option>)}</select></label>
+          <div className="chart-card"><div><small>MELHOR CARGA REGISTRADA</small><strong>{loadHistory.length ? `${Math.max(...loadHistory.map(value => value.load))} kg` : '—'}</strong></div><LoadChart values={loadHistory}/></div>
+          <div className="history-list">{loadHistory.map(value => <div key={value.week}><span>Semana {value.week}</span><strong>{value.load} kg</strong></div>)}</div>
+        </>}
+      </section>}
+    </main>
+    {!activeWorkout && <BottomNav active={tab} onChange={navigate}/>}
+  </div>;
 }
