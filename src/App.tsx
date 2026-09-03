@@ -15,6 +15,8 @@ import { ProfileMenu } from './auth/ProfileMenu.tsx';
 import { useAuth } from './auth/AuthProvider.tsx';
 import { syncLabel } from './sync/sync-model.ts';
 import { useTrainingSync } from './sync/useTrainingSync.ts';
+import { LastPerformance } from './components/LastPerformance.tsx';
+import type { LastPerformanceSet } from './sync/repository.ts';
 
 type MainTab = 'today' | 'weeks' | 'progress';
 type ProgressView = 'muscles' | 'load';
@@ -102,10 +104,10 @@ function Timer({ seconds, running, onToggle, onReset }: { seconds: number; runni
   </section>;
 }
 
-function ExerciseCard({ exercise, week, log, expanded, onExpand, onSetChange, onStartRest }: {
+function ExerciseCard({ exercise, week, log, expanded, onExpand, onSetChange, onStartRest, userId, onReuse }: {
   key?: string; exercise: Exercise; week: number; log?: ExerciseLog; expanded: boolean;
   onExpand: () => void; onSetChange: (index: number, next: SetEntry) => void;
-  onStartRest: (seconds: number) => void;
+  onStartRest: (seconds: number) => void; userId: string; onReuse: (sets: LastPerformanceSet[]) => void;
 }) {
   const p = getPrescription(week, exercise.compound);
   const sets = emptySets(p.sets, log);
@@ -120,6 +122,7 @@ function ExerciseCard({ exercise, week, log, expanded, onExpand, onSetChange, on
       <figure className="exercise-gif"><img src={exercise.gifUrl} alt={`Demonstração animada de ${exercise.name}`} loading="lazy"/><figcaption>GIF demonstrativo • fonte: {exercise.gifSource}</figcaption></figure>
       <div className="execution-guide"><strong>Como executar</strong><ol>{exercise.instructions.map(line => <li key={line}>{line}</li>)}</ol></div>
       {exercise.supersetWith && <div className="superset-note">Bi-set relacionado. Registre as séries separadamente.</div>}
+      <LastPerformance userId={userId} exerciseId={exercise.id} week={week} prescription={p} compound={exercise.compound} onReuse={onReuse}/>
       <div className="set-table">
         <div className="set-heading"><span>Série</span><span>Carga</span><span>Repetições</span><span>Status</span></div>
         {sets.map((set, index) => {
@@ -192,6 +195,19 @@ export default function App() {
     });
   }
   function workoutIsReady(workout: Workout) { const log = training.workouts[workoutKey(training.currentWeek, workout.id)]; return workout.exercises.every(exercise => { const count = getPrescription(training.currentWeek, exercise.compound).sets; return canCompleteExercise(emptySets(count, log?.exercises[exercise.id]), count); }); }
+  function reuseSets(workout: Workout, exercise: Exercise, previousSets: LastPerformanceSet[]) {
+    const key = workoutKey(training.currentWeek, workout.id);
+    const count = getPrescription(training.currentWeek, exercise.compound).sets;
+    trainingSync.enqueueStateChange(previous => {
+      const now = new Date().toISOString();
+      const workoutLog = previous.workouts[key] ?? { id: crypto.randomUUID(), updatedAt: now, exercises: {} };
+      const sets = Array.from({ length: count }, (_, index): SetEntry => ({
+        id: crypto.randomUUID(), load: previousSets[index]?.load ?? null, reps: previousSets[index]?.reps ?? null,
+        completed: false, updatedAt: now,
+      }));
+      return { ...previous, updatedAt: now, workouts: { ...previous.workouts, [key]: { ...workoutLog, updatedAt: now, completedAt: undefined, exercises: { ...workoutLog.exercises, [exercise.id]: { sets } } } } };
+    });
+  }
   function concludeWorkout(workout: Workout) {
     if (!workoutIsReady(workout)) return;
     const key = workoutKey(training.currentWeek, workout.id);
@@ -228,7 +244,7 @@ export default function App() {
         <div className="prescription-row"><span><strong>{getPrescription(training.currentWeek, true).reps}</strong> rep</span><span><strong>{getPrescription(training.currentWeek, true).rir}</strong> RIR</span><span><strong>{getPrescription(training.currentWeek, true).sets}</strong> série{getPrescription(training.currentWeek, true).sets > 1 ? 's' : ''}</span></div>
         <Timer seconds={timer.seconds} running={timer.running} onToggle={toggleTimer} onReset={() => resetTimer(getPrescription(training.currentWeek, true).rest)}/>
         <div className="section-title"><h2>Exercícios</h2><span>{activeWorkout.exercises.filter(ex => { const p = getPrescription(training.currentWeek, ex.compound); return canCompleteExercise(emptySets(p.sets, activeLog?.exercises[ex.id]), p.sets); }).length}/{activeWorkout.exercises.length}</span></div>
-        <div className="exercise-list">{activeWorkout.exercises.map(exercise => <ExerciseCard key={exercise.id} exercise={exercise} week={training.currentWeek} log={activeLog?.exercises[exercise.id]} expanded={expandedExercise === exercise.id} onExpand={() => setExpandedExercise(current => current === exercise.id ? null : exercise.id)} onSetChange={(index, entry) => updateSet(activeWorkout, exercise, index, entry)} onStartRest={startRest}/>)}</div>
+        <div className="exercise-list">{activeWorkout.exercises.map(exercise => <ExerciseCard key={exercise.id} exercise={exercise} week={training.currentWeek} log={activeLog?.exercises[exercise.id]} expanded={expandedExercise === exercise.id} onExpand={() => setExpandedExercise(current => current === exercise.id ? null : exercise.id)} onSetChange={(index, entry) => updateSet(activeWorkout, exercise, index, entry)} onStartRest={startRest} userId={profile!.id} onReuse={sets => reuseSets(activeWorkout, exercise, sets)}/>)}</div>
         <button className="primary-button" disabled={!activeReady || Boolean(activeLog?.completedAt)} onClick={() => concludeWorkout(activeWorkout)}>{activeLog?.completedAt ? 'Treino concluído ✓' : activeReady ? `Concluir treino ${activeWorkout.id}` : 'Concluir treino • faltam exercícios'}</button>
       </section> : tab === 'today' ? <section className="screen">
         <div className="eyebrow">ROBUR • CICLO LONGO</div><h1>Treino de hoje</h1><p className="lead">Semana {training.currentWeek} de 12 • {currentPhase}</p>
