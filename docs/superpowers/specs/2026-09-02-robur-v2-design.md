@@ -31,6 +31,15 @@ Nome: **Precisão branca**.
 - Alvos de toque com no mínimo 44 × 44 px, foco visível e contraste WCAG AA.
 - Microinterações entre 150 e 300 ms, respeitando `prefers-reduced-motion`.
 
+### Temas selecionáveis
+
+- O usuário pode alternar entre **Claro** e **Escuro** a qualquer momento.
+- Claro usa a direção “Precisão branca” aprovada no Figma.
+- Escuro usa a “Vertente 2”: fundo quase preto, superfícies grafite, bordas discretas e vermelho ROBUR como destaque.
+- A preferência é persistida separadamente dos registros de treino e reaplicada antes da primeira pintura da página.
+- Os dois temas preservam contraste WCAG AA, foco visível e o mesmo significado semântico das cores.
+- A navegação inferior mantém os ícones vetoriais anteriores de Hoje, Semanas e Evolução; apenas suas cores respondem ao tema e ao estado ativo.
+
 ## Arquitetura de navegação
 
 A navegação inferior contém três destinos persistentes:
