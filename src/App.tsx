@@ -11,6 +11,7 @@ import {
   type ExerciseLog, type RoburState,
 } from './storage.ts';
 import { applyTheme, loadTheme, type Theme } from './theme.ts';
+import { ProfileMenu } from './auth/ProfileMenu.tsx';
 
 type MainTab = 'today' | 'weeks' | 'progress';
 type ProgressView = 'muscles' | 'load';
@@ -59,6 +60,7 @@ function AppHeader({ week, phase, theme, onTheme }: { week: number; phase: strin
     <div className="brand" aria-label="ROBUR">ROB<span>UR</span></div>
     <div className="header-context"><strong>Semana {week}</strong><span>{phase}</span></div>
     <button className="icon-button theme-button" onClick={onTheme} aria-label={`Ativar modo ${theme === 'light' ? 'escuro' : 'claro'}`}><ThemeIcon theme={theme}/></button>
+    <ProfileMenu/>
   </header>;
 }
 
