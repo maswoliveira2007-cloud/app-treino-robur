@@ -17,6 +17,7 @@ import { syncLabel } from './sync/sync-model.ts';
 import { useTrainingSync } from './sync/useTrainingSync.ts';
 import { LastPerformance } from './components/LastPerformance.tsx';
 import type { LastPerformanceSet } from './sync/repository.ts';
+import { AdminPanel } from './admin/AdminPanel.tsx';
 
 type MainTab = 'today' | 'weeks' | 'progress';
 type ProgressView = 'muscles' | 'load';
@@ -60,12 +61,12 @@ function completedWorkoutMap(state: RoburState): Record<string, boolean> {
   return Object.fromEntries(Object.entries(state.workouts).map(([key, log]) => [key, Boolean(log.completedAt)]));
 }
 
-function AppHeader({ week, phase, theme, syncStatus, onTheme }: { week: number; phase: string; theme: Theme; syncStatus: string; onTheme: () => void }) {
+function AppHeader({ week, phase, theme, syncStatus, onTheme, onAdmin }: { week: number; phase: string; theme: Theme; syncStatus: string; onTheme: () => void; onAdmin: () => void }) {
   return <header className="app-header">
     <div className="brand" aria-label="ROBUR">ROB<span>UR</span></div>
     <div className="header-context"><strong>Semana {week}</strong><span>{phase}</span></div>
     <button className="icon-button theme-button" onClick={onTheme} aria-label={`Ativar modo ${theme === 'light' ? 'escuro' : 'claro'}`}><ThemeIcon theme={theme}/></button>
-    <ProfileMenu syncStatus={syncStatus}/>
+    <ProfileMenu syncStatus={syncStatus} onAdmin={onAdmin}/>
   </header>;
 }
 
@@ -163,6 +164,7 @@ export default function App() {
   const [selectedExercise, setSelectedExercise] = useState(WORKOUTS[0].exercises[0].id);
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
   const [timer, setTimer] = useState({ seconds: 120, running: false });
+  const [adminOpen, setAdminOpen] = useState(false);
   const deadlineRef = useRef<number | null>(null);
   const completed = useMemo(() => completedWorkoutMap(training), [training]);
   const currentPhase = getPrescription(training.currentWeek, true).phase;
@@ -236,7 +238,7 @@ export default function App() {
     .slice(0, 5);
 
   return <div className="app-shell">
-    <AppHeader week={training.currentWeek} phase={currentPhase} theme={theme} syncStatus={syncLabel(trainingSync.status)} onTheme={() => setTheme(current => current === 'light' ? 'dark' : 'light')}/>
+    <AppHeader week={training.currentWeek} phase={currentPhase} theme={theme} syncStatus={syncLabel(trainingSync.status)} onAdmin={() => setAdminOpen(true)} onTheme={() => setTheme(current => current === 'light' ? 'dark' : 'light')}/>
     <main className="app-main">
       {activeWorkout ? <section className="screen workout-screen">
         <button className="back-button" onClick={() => { setOpenWorkout(null); setExpandedExercise(null); }}>‹ <span>Hoje</span></button>
@@ -270,5 +272,6 @@ export default function App() {
       </section>}
     </main>
     {!activeWorkout && <BottomNav active={tab} onChange={navigate}/>}
+    {adminOpen && profile?.role === 'admin' && <AdminPanel onClose={() => setAdminOpen(false)}/>}
   </div>;
 }

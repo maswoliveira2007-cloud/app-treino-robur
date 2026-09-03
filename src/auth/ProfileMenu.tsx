@@ -11,7 +11,7 @@ export function ProfileMenu({ syncStatus = 'Salvo', onAdmin }: { syncStatus?: st
     {open && <div className="profile-popover">
       <strong>{profile.display_name || 'Atleta ROBUR'}</strong><span>{profile.email}</span>
       <div className="sync-state"><i/>{syncStatus}</div>
-      {profile.role === 'admin' && onAdmin && <button onClick={onAdmin}>Gerenciar convites</button>}
+      {profile.role === 'admin' && onAdmin && <button onClick={() => { setOpen(false); onAdmin(); }}>Gerenciar convites</button>}
       <button onClick={() => void signOut()}>Sair</button>
     </div>}
   </div>;
