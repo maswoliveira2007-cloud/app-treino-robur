@@ -23,9 +23,11 @@ export interface Workout {
 }
 
 export interface SetEntry {
+  id?: string;
   load: number | null;
   reps: number | null;
   completed: boolean;
+  updatedAt?: string;
 }
 
 export interface Prescription {
