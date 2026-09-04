@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { readSupabaseConfig } from './supabase.ts';
+import { googleAuthEnabled, readSupabaseConfig } from './supabase.ts';
 
 test('requires both public Supabase variables', () => {
   assert.equal(readSupabaseConfig({}), null);
@@ -20,4 +20,10 @@ test('ignores whitespace-only values', () => {
     VITE_SUPABASE_URL: ' ',
     VITE_SUPABASE_PUBLISHABLE_KEY: '\n',
   }), null);
+});
+
+test('só exibe Google quando o provedor foi explicitamente ativado', () => {
+  assert.equal(googleAuthEnabled({}), false);
+  assert.equal(googleAuthEnabled({ VITE_GOOGLE_AUTH_ENABLED: 'true' }), true);
+  assert.equal(googleAuthEnabled({ VITE_GOOGLE_AUTH_ENABLED: 'TRUE' }), false);
 });

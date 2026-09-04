@@ -1,20 +1,31 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# ROBUR
 
-# Run and deploy your AI Studio app
+Aplicativo mobile-first para um ciclo avançado de treino com baixo volume e alta intensidade. Inclui quatro treinos semanais, periodização de 12 semanas, registro por série, cronômetro, mapa muscular, evolução de carga e tema claro/escuro.
 
-This contains everything you need to run your app locally.
+## Recursos de conta
 
-View your app in AI Studio: https://ai.studio/apps/b949c7b9-bc64-4885-b235-74ac3dce44e8
+- acesso privado por convite;
+- login por link mágico e Google OAuth quando configurado;
+- administrador, atleta e visitante somente leitura;
+- dados isolados por usuário com Row Level Security;
+- cache offline e sincronização idempotente;
+- última execução, **Usar novamente** e sugestão conservadora de carga.
 
-## Run Locally
+## Desenvolvimento
 
-**Prerequisites:**  Node.js
+Requer Node.js. Copie `.env.example` para `.env.local` e preencha as duas variáveis públicas do projeto Supabase.
 
+```bash
+npm install
+npm run dev
+```
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Verificações:
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+As migrações e a Edge Function ficam em `supabase/`. Consulte [docs/supabase-operations.md](docs/supabase-operations.md) para convites, recuperação offline, rotação de chaves e publicação.

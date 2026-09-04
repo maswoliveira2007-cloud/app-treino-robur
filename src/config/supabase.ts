@@ -12,10 +12,15 @@ export function readSupabaseConfig(env: Record<string, string | undefined>): Sup
   return { url, publishableKey };
 }
 
+export function googleAuthEnabled(env: Record<string, string | undefined>): boolean {
+  return env.VITE_GOOGLE_AUTH_ENABLED === 'true';
+}
+
 const runtimeEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
 const config = readSupabaseConfig(runtimeEnv);
 
 export const isSupabaseConfigured = Boolean(config);
+export const isGoogleAuthEnabled = googleAuthEnabled(runtimeEnv);
 export const supabase = config
   ? createClient(config.url, config.publishableKey, {
       auth: {

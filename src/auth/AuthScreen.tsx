@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 
 import { useAuth } from './AuthProvider.tsx';
 import type { AuthStatus } from './auth-model.ts';
+import { isGoogleAuthEnabled } from '../config/supabase.ts';
 
 export function AuthScreen({ status, message, configured }: { status: AuthStatus; message: string | null; configured: boolean }) {
   const auth = useAuth();
@@ -25,8 +26,7 @@ export function AuthScreen({ status, message, configured }: { status: AuthStatus
     <div className="auth-brand">ROB<span>UR</span></div>
     <div><small>TREINO COM INTENÇÃO</small><h1>Entre e continue.</h1><p>Suas cargas, semanas e evolução ficam salvas em todos os seus aparelhos.</p></div>
     {!configured && <div className="auth-notice">O Supabase ainda precisa ser conectado a esta instalação.</div>}
-    <button className="auth-google" disabled={!configured || busy} onClick={() => void auth.signInWithGoogle()}><span>G</span> Continuar com Google</button>
-    <div className="auth-divider"><span>ou</span></div>
+    {isGoogleAuthEnabled && <><button className="auth-google" disabled={!configured || busy} onClick={() => void auth.signInWithGoogle()}><span>G</span> Continuar com Google</button><div className="auth-divider"><span>ou</span></div></>}
     <form onSubmit={submit}><label><span>E-mail</span><input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@email.com"/></label><button className="auth-primary" disabled={!configured || busy}>{busy ? 'Enviando…' : 'Receber link de acesso'}</button></form>
     {sent && <div className="auth-success">Link enviado. Abra seu e-mail neste aparelho para entrar.</div>}
     {message && <div className="auth-error">{message}</div>}
