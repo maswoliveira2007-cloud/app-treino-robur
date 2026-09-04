@@ -15,6 +15,7 @@ export function useTrainingSync({
   const stateRef = useRef(training);
   const flushingRef = useRef(false);
   const reconcilingRef = useRef(false);
+  const initiallyReconciledRef = useRef(false);
   const reconcileRef = useRef<() => Promise<void>>(async () => undefined);
   const pullAttemptsRef = useRef(0);
   const retryRef = useRef<number | null>(null);
@@ -28,6 +29,7 @@ export function useTrainingSync({
 
   const flush = useCallback(async () => {
     if (flushingRef.current) return;
+    if (!initiallyReconciledRef.current || reconcilingRef.current) return;
     if (!repository || !navigator.onLine) { setStatus('offline'); return; }
     flushingRef.current = true;
     try {
@@ -63,6 +65,8 @@ export function useTrainingSync({
       const merged = hydrateTrainingState(userId, snapshot, stateRef.current);
       replaceState(merged);
       pullAttemptsRef.current = 0;
+      initiallyReconciledRef.current = true;
+      reconcilingRef.current = false;
       await flush();
     } catch {
       pullAttemptsRef.current += 1;
