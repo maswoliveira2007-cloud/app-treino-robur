@@ -5,8 +5,10 @@ export interface Profile {
   id: string;
   email: string;
   display_name: string | null;
-  role: 'admin' | 'member';
+  role: 'admin' | 'member' | 'viewer';
 }
+
+export function canEditTraining(role: Profile['role']): boolean { return role !== 'viewer'; }
 
 export function resolveAuthStatus(session: Session | null, profile: Profile | null, checked: boolean): AuthStatus {
   if (!session) return 'signed-out';

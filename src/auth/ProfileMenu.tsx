@@ -10,6 +10,7 @@ export function ProfileMenu({ syncStatus = 'Salvo', onAdmin }: { syncStatus?: st
     <button className="profile-trigger" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label="Abrir perfil">{initial}</button>
     {open && <div className="profile-popover">
       <strong>{profile.display_name || 'Atleta ROBUR'}</strong><span>{profile.email}</span>
+      <div className="profile-role">{profile.role === 'admin' ? 'Administrador' : profile.role === 'viewer' ? 'Somente leitura' : 'Atleta'}</div>
       <div className="sync-state"><i/>{syncStatus}</div>
       {profile.role === 'admin' && onAdmin && <button onClick={() => { setOpen(false); onAdmin(); }}>Gerenciar convites</button>}
       <button onClick={() => void signOut()}>Sair</button>
