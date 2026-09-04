@@ -39,6 +39,10 @@ export const STORAGE_KEY = 'robur:v3:training';
 export const LEGACY_STORAGE_KEY = 'robur:v2:training';
 export const THEME_KEY = 'robur:theme';
 
+export function storageKeyForUser(userId: string): string {
+  return `${STORAGE_KEY}:${userId}`;
+}
+
 const defaultIdFactory: IdFactory = () => globalThis.crypto.randomUUID();
 const isoNow = () => new Date().toISOString();
 
@@ -88,10 +92,29 @@ export function parseStoredState(raw: string | null, now = isoNow(), idFactory: 
 }
 
 export function workoutKey(week: number, workoutId: WorkoutId): string { return `${week}-${workoutId}`; }
-export function loadTrainingState(): RoburState {
+export function loadTrainingState(userId?: string): RoburState {
   if (typeof localStorage === 'undefined') return createInitialState();
-  return parseStoredState(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY));
+  if (!userId) return parseStoredState(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY));
+
+  const scoped = localStorage.getItem(storageKeyForUser(userId));
+  if (scoped) return parseStoredState(scoped);
+
+  const legacyKey = localStorage.getItem(STORAGE_KEY) ? STORAGE_KEY : LEGACY_STORAGE_KEY;
+  const legacyRaw = localStorage.getItem(legacyKey);
+  if (!legacyRaw) return createInitialState();
+  const legacy = parseStoredState(legacyRaw);
+  if (legacy.migrationOwner && legacy.migrationOwner !== userId) return createInitialState();
+
+  const migrated = { ...legacy };
+  try {
+    localStorage.setItem(storageKeyForUser(userId), JSON.stringify(migrated));
+    localStorage.removeItem(legacyKey);
+  } catch { /* Mantém a cópia antiga se a migração local falhar. */ }
+  return migrated;
 }
-export function saveTrainingState(state: RoburState): boolean {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; } catch { return false; }
+export function saveTrainingState(state: RoburState, userId?: string): boolean {
+  try {
+    localStorage.setItem(userId ? storageKeyForUser(userId) : STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch { return false; }
 }

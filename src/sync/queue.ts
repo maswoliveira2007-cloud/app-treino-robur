@@ -6,8 +6,17 @@ export function enqueue(queue: SyncOperation[], next: SyncOperation): SyncOperat
   return [...queue.filter(item => item.key !== next.key), next];
 }
 
-export function acknowledge(queue: SyncOperation[], key: string): SyncOperation[] {
-  return queue.filter(item => item.key !== key);
+function samePayload(first: Record<string, unknown>, second: Record<string, unknown>): boolean {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+export function acknowledge(queue: SyncOperation[], sent: SyncOperation): SyncOperation[] {
+  return queue.filter(item => !(
+    item.key === sent.key
+    && item.kind === sent.kind
+    && item.updatedAt === sent.updatedAt
+    && samePayload(item.payload, sent.payload)
+  ));
 }
 
 export function markAttempt(queue: SyncOperation[], key: string): SyncOperation[] {

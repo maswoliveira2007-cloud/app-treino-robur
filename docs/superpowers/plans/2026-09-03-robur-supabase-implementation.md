@@ -17,7 +17,7 @@
 - Writes update the local cache first and remain usable offline; retrying must not duplicate sessions or sets.
 - `Usar novamente` may prefill weight and repetitions but may not complete a set.
 - Load suggestions are conservative, based on completed repetitions and phase, and never apply automatically.
-- Production URL: `https://app-treino-robur-p2yzlbjli-maswoliveira2007-3362s-projects.vercel.app`.
+- Production URL: `https://app-treino-robur.vercel.app`.
 
 ## File Map
 

@@ -43,8 +43,9 @@ export function rowsToState(snapshot: RemoteTrainingSnapshot, fallback: RoburSta
   const cycle = snapshot.cycle;
   const next: RoburState = {
     ...fallback,
+    ...(cycle ? { cycleId: cycle.id } : {}),
     ...(cycle && cycle.updated_at >= fallback.updatedAt ? {
-      cycleId: cycle.id, currentWeek: cycle.current_week, createdAt: cycle.created_at, updatedAt: cycle.updated_at,
+      currentWeek: cycle.current_week, createdAt: cycle.created_at, updatedAt: cycle.updated_at,
     } : {}),
     workouts: { ...fallback.workouts },
   };
@@ -57,6 +58,8 @@ export function rowsToState(snapshot: RemoteTrainingSnapshot, fallback: RoburSta
         ...(session.completed_at ? { completedAt: session.completed_at } : {}),
         exercises: local?.exercises ?? {},
       };
+    } else {
+      next.workouts[key] = { ...local, id: session.id };
     }
   }
   const keys = new Map(snapshot.sessions.map(session => [session.id, workoutKey(session.week, session.workout_id)]));

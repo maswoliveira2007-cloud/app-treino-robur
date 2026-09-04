@@ -96,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const status = value.status;
   return <AuthContext.Provider value={value}>
-    {status === 'ready' ? children : <AuthScreen status={status} message={message} configured={isSupabaseConfigured}/>} 
+    {status === 'ready' ? children : <AuthScreen status={status} message={message} configured={isSupabaseConfigured}/>}
   </AuthContext.Provider>;
 }
 

@@ -154,9 +154,10 @@ function LoadChart({ values }: { values: Array<{ week: number; load: number }> }
 }
 
 export default function App() {
-  const [training, setTraining] = useState<RoburState>(loadTrainingState);
   const { profile } = useAuth();
-  const trainingSync = useTrainingSync({ userId: profile!.id, training, setTraining });
+  const userId = profile!.id;
+  const [training, setTraining] = useState<RoburState>(() => loadTrainingState(userId));
+  const trainingSync = useTrainingSync({ userId, training, setTraining });
   const readOnly = !canEditTraining(profile!.role);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [tab, setTab] = useState<MainTab>('today');

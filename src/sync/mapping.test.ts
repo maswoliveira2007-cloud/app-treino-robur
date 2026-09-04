@@ -45,3 +45,21 @@ test('mantém edição local quando ela é mais nova que a linha remota', () => 
   const merged = rowsToState(remote, local);
   assert.equal(merged.workouts['1-A'].exercises['barra-fixa'].sets[0].load, 25);
 });
+
+test('adota as identidades remotas mesmo quando o conteúdo local é mais novo', () => {
+  const local = completedState();
+  local.cycleId = 'cycle-created-on-second-device';
+  local.updatedAt = '2026-09-03T12:00:00.000Z';
+  local.workouts['1-A'].id = 'session-created-on-second-device';
+  local.workouts['1-A'].updatedAt = '2026-09-03T12:00:00.000Z';
+  local.workouts['1-A'].exercises['barra-fixa'].sets[0] = {
+    id: 'local-set', load: 25, reps: 7, completed: true, updatedAt: '2026-09-03T12:00:00.000Z',
+  };
+
+  const remote = stateToRows('user-1', completedState());
+  const merged = rowsToState(remote, local);
+
+  assert.equal(merged.cycleId, 'cycle-1');
+  assert.equal(merged.workouts['1-A'].id, 'session-1');
+  assert.equal(merged.workouts['1-A'].exercises['barra-fixa'].sets[0].load, 25);
+});
