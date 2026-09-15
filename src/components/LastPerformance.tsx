@@ -1,26 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
-import { supabase } from '../config/supabase.ts';
 import type { Prescription } from '../domain.ts';
+import { getLocalLastPerformance, type LocalLastPerformanceSet } from '../local-history.ts';
 import { suggestNextLoad } from '../progression.ts';
-import { createTrainingRepository, type LastPerformance as LastPerformanceData, type LastPerformanceSet } from '../sync/repository.ts';
+import type { RoburState } from '../storage.ts';
 
 export function LastPerformance({
-  userId, exerciseId, week, prescription, compound, onReuse,
+  training, exerciseId, week, prescription, compound, onReuse,
 }: {
-  userId: string; exerciseId: string; week: number; prescription: Prescription; compound: boolean;
-  onReuse: (sets: LastPerformanceSet[]) => void;
+  training: RoburState; exerciseId: string; week: number; prescription: Prescription; compound: boolean;
+  onReuse: (sets: LocalLastPerformanceSet[]) => void;
 }) {
-  const [previous, setPrevious] = useState<LastPerformanceData | null>(null);
-  useEffect(() => {
-    let active = true;
-    setPrevious(null);
-    if (!supabase || !navigator.onLine) return;
-    void createTrainingRepository(supabase).getLastPerformance(userId, exerciseId, week)
-      .then(value => { if (active) setPrevious(value); })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [exerciseId, userId, week]);
+  const previous = useMemo(
+    () => getLocalLastPerformance(training, exerciseId, week),
+    [exerciseId, training, week],
+  );
 
   const suggestion = useMemo(() => {
     if (!previous) return null;
