@@ -43,6 +43,12 @@ export function storageKeyForUser(userId: string): string {
   return `${STORAGE_KEY}:${userId}`;
 }
 
+function scopedTrainingKeys(storage: Storage): string[] {
+  const prefix = `${STORAGE_KEY}:`;
+  return Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    .filter((key): key is string => Boolean(key?.startsWith(prefix)));
+}
+
 const defaultIdFactory: IdFactory = () => globalThis.crypto.randomUUID();
 const isoNow = () => new Date().toISOString();
 
@@ -94,7 +100,16 @@ export function parseStoredState(raw: string | null, now = isoNow(), idFactory: 
 export function workoutKey(week: number, workoutId: WorkoutId): string { return `${week}-${workoutId}`; }
 export function loadTrainingState(userId?: string): RoburState {
   if (typeof localStorage === 'undefined') return createInitialState();
-  if (!userId) return parseStoredState(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY));
+  if (!userId) {
+    const localRaw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (localRaw) return parseStoredState(localRaw);
+
+    const candidates = scopedTrainingKeys(localStorage);
+    if (candidates.length !== 1) return createInitialState();
+    const migrated = parseStoredState(localStorage.getItem(candidates[0]));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated)); } catch { /* O estado segue utilizável nesta sessão. */ }
+    return migrated;
+  }
 
   const scoped = localStorage.getItem(storageKeyForUser(userId));
   if (scoped) return parseStoredState(scoped);
